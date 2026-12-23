@@ -1,0 +1,11 @@
+# OS / editor
+Thumbs.db
+Desktop.ini
+.vs/
+.idea/
+
+# Build artifacts (adjust to your engine)
+build/
+dist/
+*.log
+node_modules/
