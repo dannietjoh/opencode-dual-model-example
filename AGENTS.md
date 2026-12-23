@@ -8,8 +8,10 @@ Shared context for every OpenCode session and subagent in this project.
 
 ## Architecture
 
-- `src/` — all game code
-- <!-- Describe your modules here, e.g.: gameplay/, ui/, assets/, levels/ -->
+- `src/` — all game code (ESM modules, no dependencies yet)
+- `src/gameplay/` — gameplay entities and systems (e.g. `player.js`)
+- `src/docs/` — design and balancing docs (e.g. `balancing.md`)
+- `dt` is in **seconds** everywhere; positions are arena pixels (800×600 default arena)
 
 ## Conventions
 
