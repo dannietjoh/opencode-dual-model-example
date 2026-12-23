@@ -1,4 +1,4 @@
-# Project: Example Game
+# Project: OpenCode Dual-Model Example Game
 
 Shared context for every OpenCode session and subagent in this project.
 

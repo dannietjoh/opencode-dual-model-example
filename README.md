@@ -1,6 +1,7 @@
-# Example Game Project
+# OpenCode Dual-Model Example
 
-Example repository demonstrating a dual-model OpenCode workflow for game development.
+Example repository demonstrating a dual-model OpenCode workflow for game development
+(two local Strata servers, one big-context "brain" and one small-context "worker").
 
 ## The setup
 
