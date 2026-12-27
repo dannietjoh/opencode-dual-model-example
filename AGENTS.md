@@ -45,6 +45,15 @@ from the chat server (18080) and the small model (18081).
   reporting.
 - If the server is down, tell the user to start it (`image-server\image-server.ps1`
   in the stratosphere repo); don't retry endlessly.
+- Queue handling is the caller's job — the API is synchronous and the server
+  queues behind its one-job lock. Before sending, check `GET /health`: if
+  `busy`, wait a few seconds and re-check (capped) instead of stacking another
+  request. Size the client timeout to queue-wait + generation; a too-short
+  timeout turns a queue into a failure.
+- On a client timeout, don't blind-resend: the server finishes the job even
+  when the response write fails. Poll `/health` until idle, then take the
+  newest file from the server config's `out_dir` rather than burning the GPU
+  twice.
 - The local model generates only — no edits or reference images. Those go to a
   cloud image model via the built-in `generate_image` tool.
 
