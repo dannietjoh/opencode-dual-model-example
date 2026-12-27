@@ -49,7 +49,7 @@ function Write-ModelPathsYaml {
     # (main.py), in addition to any --extra-model-paths-config flag. Writing
     # it once makes the shared model folders visible to every launcher.
     $path = Join-Path $Repo 'extra_model_paths.yaml'
-    if (Test-Path $path) { return $path }
+    if (Test-Path $path) { return }
     $models = Join-Path $SharedRoot 'models'
     $yaml = @"
 # Shared model folders for the Comfy Desktop install. Written by
@@ -91,7 +91,6 @@ comfy.shared:
 "@
     [IO.File]::WriteAllText($path, $yaml, (New-Object System.Text.UTF8Encoding($false)))
     Write-Output "comfyui: wrote shared model paths to $path"
-    return $path
 }
 
 if (Test-ComfyServer $Port) {
@@ -118,7 +117,7 @@ if ($comfy) {
         Write-Output "comfyui: ComfyUI repo not found at $Repo - cannot start via comfy-cli"
         exit 1
     }
-    Write-ModelPathsYaml | Out-Null
+    Write-ModelPathsYaml
     Write-Output "comfyui: starting background instance via comfy-cli on port $Port ..."
     $launchArgs = @(
         "--workspace=$Repo", 'launch', '--background', '--',
@@ -131,9 +130,11 @@ if ($comfy) {
     $out = & $comfy @launchArgs 2>&1 | Out-String
     $ErrorActionPreference = 'Stop'
     if ($out -notmatch '"ok":\s*true') {
-        Write-Output "comfyui: comfy-cli launch failed:"
+        # The envelope is a proxy for health; the poll below is the ground
+        # truth. Warn and keep going - the server may still come up, or the
+        # envelope format may have drifted between comfy-cli versions.
+        Write-Output "comfyui: warning - comfy-cli launch envelope was not ok; polling anyway:"
         Write-Output $out
-        exit 1
     }
 } else {
     # Fallback: the Comfy Desktop app. It always serves port 8188 and passes

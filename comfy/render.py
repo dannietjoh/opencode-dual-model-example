@@ -114,18 +114,21 @@ def wait_for_server(api: str, timeout: float) -> None:
     Process recovery at the client level: after a restart the server may take
     a while to accept connections, so a refused connection is retried rather
     than reported immediately. An HTTP error counts as "up" - the real request
-    will surface the problem with its body."""
+    will surface the problem with its body. The probe always runs at least
+    once, even when timeout is 0."""
     deadline = time.time() + timeout
     last = None
-    while time.time() < deadline:
+    while True:
         try:
             http_json(f"{api}/api/system_stats", timeout=5)
             return
         except urllib.error.HTTPError:
             return
-        except (urllib.error.URLError, OSError) as e:
+        except OSError as e:  # URLError and friends; HTTPError is caught above
             last = e
-            time.sleep(2)
+        if time.time() >= deadline:
+            break
+        time.sleep(2)
     sys.exit(f"ComfyUI not reachable at {api} after {timeout:.0f}s ({last}). "
              "Start it per AGENTS.md, or run comfy/ensure_server.ps1.")
 
@@ -169,11 +172,18 @@ def main() -> None:
         resp = http_json(f"{args.api}/api/prompt",
                          json.dumps({"prompt": graph, "client_id": str(uuid.uuid4())}).encode())
     except urllib.error.HTTPError as e:
-        # ComfyUI answers a rejected graph (bad ckpt_name, invalid inputs) with
-        # HTTP 400 + a validation body. HTTPError subclasses URLError, so it must
-        # be caught first - otherwise a bad prompt masquerades as "server down".
+        # HTTPError subclasses URLError, so it must be caught first - otherwise
+        # a server answer masquerades as "not reachable". 400 is a validation
+        # rejection (bad ckpt_name, invalid inputs) and carries the detail;
+        # 404/5xx point at the server, not the graph.
         body = e.read().decode("utf-8", "replace")
-        sys.exit(f"prompt rejected by ComfyUI (HTTP {e.code}): {body}")
+        if e.code == 400:
+            sys.exit(f"prompt rejected by ComfyUI (HTTP 400): {body}")
+        if e.code == 404:
+            sys.exit(f"server answered HTTP 404 on /api/prompt - it may be too "
+                     f"old for the /api routes: {body}")
+        sys.exit(f"ComfyUI answered HTTP {e.code} on /api/prompt - a server-side "
+                 f"error, not a graph problem: {body}")
     except urllib.error.URLError as e:
         sys.exit(f"ComfyUI not reachable at {args.api} - is it running? "
                  f"Start it per AGENTS.md / comfy/ensure_server.ps1 ({e})")
@@ -184,12 +194,14 @@ def main() -> None:
 
     deadline = time.time() + args.timeout
     entry = None
+    failed_checks = 0
     while time.time() < deadline:
         try:
             history = http_json(f"{args.api}/api/history/{prompt_id}")
-        except (urllib.error.HTTPError, urllib.error.URLError, OSError):
-            # Unknown id, or the server restarted mid-job: keep polling until
-            # the deadline, then the timeout path below reports it.
+        except OSError:  # HTTPError/URLError/OSError: unknown id or server trouble
+            # The server restarted mid-job, or the id is unknown: keep polling
+            # until the deadline, then the timeout path below reports it.
+            failed_checks += 1
             history = {}
         entry = history.get(prompt_id)
         if entry:
@@ -199,7 +211,11 @@ def main() -> None:
                 sys.exit(f"job failed: {json.dumps(entry.get('status', {}), indent=2)}")
         time.sleep(2)
     if not entry or not entry.get("outputs"):
-        sys.exit(f"timed out after {args.timeout}s waiting for prompt {prompt_id}")
+        note = ""
+        if failed_checks:
+            note = (f" ({failed_checks} failed history checks - the server may "
+                    "have died or restarted, and the job is lost)")
+        sys.exit(f"timed out after {args.timeout}s waiting for prompt {prompt_id}{note}")
 
     images = [img for out in entry["outputs"].values() for img in out.get("images", [])]
     if not images:
