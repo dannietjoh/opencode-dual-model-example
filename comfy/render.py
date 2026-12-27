@@ -36,9 +36,20 @@ from pathlib import Path
 
 WORKFLOWS = Path(__file__).resolve().parent / "workflows"
 DEFAULT_API = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
+# Derive the user's home from the environment rather than hardcoding it:
+# Windows sets HOMEDRIVE ("C:") + HOMEPATH ("\Users\danie"); USERPROFILE and
+# Path.home() are fallbacks (and the only options off-Windows).
+_drive = os.environ.get("HOMEDRIVE", "")
+_home = os.environ.get("HOMEPATH", "")
+if _drive and _home:
+    # HOMEDRIVE has no trailing separator and HOMEPATH starts with one, so
+    # plain concatenation is correct; os.path.join would drop the "\".
+    _user_home = _drive + _home
+else:
+    _user_home = os.environ.get("USERPROFILE") or str(Path.home())
 DEFAULT_INPUT_DIR = os.environ.get(
     "COMFY_INPUT",
-    r"C:\Users\danie\AppData\Local\Comfy-Desktop\ComfyUI-Shared\input",
+    str(Path(_user_home) / "AppData" / "Local" / "Comfy-Desktop" / "ComfyUI-Shared" / "input"),
 )
 
 # CLI arg -> (node id, input key). Node ids are the canonical ones used by the

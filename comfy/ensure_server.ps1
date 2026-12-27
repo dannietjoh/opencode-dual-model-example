@@ -21,6 +21,9 @@
   Stopping is out of scope: comfy-cli background instances stop with
   `comfy stop`; a Desktop-started server stops with the app.
 
+  -Repo and -SharedRoot default to Comfy Desktop's layout under
+  %LOCALAPPDATA% (no hardcoded user path).
+
 .EXAMPLE
   powershell -File comfy/ensure_server.ps1
   powershell -File comfy/ensure_server.ps1 -Port 8189 -TimeoutSec 120
@@ -28,8 +31,10 @@
 param(
     [int]$Port = 8188,
     [int]$TimeoutSec = 180,
-    [string]$Repo = 'C:\Users\danie\AppData\Local\Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI',
-    [string]$SharedRoot = 'C:\Users\danie\AppData\Local\Comfy-Desktop\ComfyUI-Shared'
+    # Comfy Desktop's layout under the current user's AppData\Local - no
+    # hardcoded user path; override with -Repo / -SharedRoot if needed.
+    [string]$Repo = (Join-Path $env:LOCALAPPDATA 'Comfy-Desktop\ComfyUI-Installs\ComfyUI\ComfyUI'),
+    [string]$SharedRoot = (Join-Path $env:LOCALAPPDATA 'Comfy-Desktop\ComfyUI-Shared')
 )
 
 $ErrorActionPreference = 'Stop'
