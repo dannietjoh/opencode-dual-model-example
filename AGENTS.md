@@ -26,7 +26,7 @@ Pick the backend by the task:
   **18082**): fast, synchronous, OpenAI-shaped, generation only.
 - **Consistent / matched set, reference-driven, or batch** → ComfyUI (port
   **8188**): reusable workflow graphs give cross-image consistency (pinned
-  seed + style + IPAdapter/ControlNet/LoRA).
+  seed + style + IPAdapter reference).
 
 Both run on the RX 7600M XT (8 GB) — keep **one backend active at a time** so
 they don't fight for VRAM.
@@ -124,7 +124,8 @@ the whole flow.
    use, target path (default `src/assets/`), and whether it is a quick concept
    or a consistent/matched asset.
 2. `image` picks the backend (rule above), generates (health check, render,
-   save, verify), and reports path, seed, and timing.
+   save, verify), and reports backend (+ workflow), path, seed, size, and
+   timing.
 3. `reviewer` reviews the resulting diff — code and assets together — before
    merge.
 

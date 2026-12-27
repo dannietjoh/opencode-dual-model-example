@@ -135,6 +135,12 @@ def main() -> None:
     try:
         resp = http_json(f"{args.api}/prompt",
                          json.dumps({"prompt": graph, "client_id": str(uuid.uuid4())}).encode())
+    except urllib.error.HTTPError as e:
+        # ComfyUI answers a rejected graph (bad ckpt_name, invalid inputs) with
+        # HTTP 400 + a validation body. HTTPError subclasses URLError, so it must
+        # be caught first - otherwise a bad prompt masquerades as "server down".
+        body = e.read().decode("utf-8", "replace")
+        sys.exit(f"prompt rejected by ComfyUI (HTTP {e.code}): {body}")
     except urllib.error.URLError as e:
         sys.exit(f"ComfyUI not reachable at {args.api} - is it running? ({e})")
     if resp.get("error") or resp.get("node_errors"):
@@ -165,14 +171,20 @@ def main() -> None:
     img = images[0]
     q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img["subfolder"],
                                 "type": img["type"]})
-    with urllib.request.urlopen(f"{args.api}/view?{q}", timeout=120) as r:
-        data = r.read()
+    try:
+        with urllib.request.urlopen(f"{args.api}/view?{q}", timeout=120) as r:
+            data = r.read()
+    except urllib.error.HTTPError as e:
+        sys.exit(f"job finished but the image fetch failed (HTTP {e.code})")
+    except urllib.error.URLError as e:
+        sys.exit(f"job finished but the image fetch failed: {e}")
 
+    # Verify before writing so a non-PNG answer never leaves a corrupt file.
+    if data[:4] != b"\x89PNG":
+        sys.exit("ComfyUI returned a non-PNG response - nothing saved")
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(data)
-    if data[:4] != b"\x89PNG":
-        sys.exit(f"saved file is not a PNG: {out_path}")
 
     ks = graph.get("3", {}).get("inputs", {})
     latent = graph.get("5", {}).get("inputs", {})
