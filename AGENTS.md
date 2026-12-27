@@ -18,6 +18,36 @@ Shared context for every OpenCode session and subagent in this project.
 - Keep the game runnable at every step; prefer small, focused commits.
 - <!-- Add your language/style/test conventions here. -->
 
+## Image generation (local server)
+
+Image work goes through the standalone image server (stratosphere repo,
+`image-server/`) — a separate OpenAI-compatible service on port **18082**,
+pinned to the RX 7600M XT (Vulkan device 0), one job at a time. It is apart
+from the chat server (18080) and the small model (18081).
+
+- Auth: `Authorization: Bearer $env:IMAGE_SERVER_API_KEY` — the key lives in
+  the environment (user-level); never write it to files or print it.
+- `POST http://127.0.0.1:18082/v1/images/generations` with `prompt`, `size`
+  (`WIDTHxHEIGHT`, sides multiples of 32, 256–2048), `n` (≤ 4), `seed`,
+  `steps` (default 8). `GET /health` (no auth) reports busy/queued/totals.
+- Verified PS 5.1 recipe (512×512 at 8 steps ≈ 30 s — use a generous timeout):
+
+  ```powershell
+  $body = @{ prompt = '...'; size = '512x512'; n = 1; seed = 42 } | ConvertTo-Json -Compress
+  $r = Invoke-RestMethod -Uri http://127.0.0.1:18082/v1/images/generations -Method Post `
+    -Headers @{ Authorization = "Bearer $env:IMAGE_SERVER_API_KEY" } `
+    -ContentType 'application/json' -Body $body -TimeoutSec 300
+  [IO.File]::WriteAllBytes('<workspace path>.png', [Convert]::FromBase64String(@($r.data)[0].b64_json))
+  ```
+
+- Save generated images into the workspace (e.g. `src/assets/`), not the
+  server's temp store; verify the PNG magic bytes (`89 50 4E 47`) before
+  reporting.
+- If the server is down, tell the user to start it (`image-server\image-server.ps1`
+  in the stratosphere repo); don't retry endlessly.
+- The local model generates only — no edits or reference images. Those go to a
+  cloud image model via the built-in `generate_image` tool.
+
 ## Parallel work rules
 
 - Each concurrent task must touch a distinct module or file set.
