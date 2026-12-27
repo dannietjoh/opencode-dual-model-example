@@ -18,20 +18,21 @@ Shared context for every OpenCode session and subagent in this project.
 - Keep the game runnable at every step; prefer small, focused commits.
 - <!-- Add your language/style/test conventions here. -->
 
-## Image generation — two backends
+## Image generation — ComfyUI default (sd-cli opt-in)
 
-Pick the backend by the task:
+**ComfyUI (port 8188) is the default backend for every image task**: reusable
+workflow graphs give cross-image consistency (pinned seed + style + IPAdapter
+reference), and it covers fresh images, refinement, and reference-driven work
+alike.
 
-- **Quick concept / draft / throwaway** → the home-baked sd-cli server (port
-  **18082**): fast, synchronous, OpenAI-shaped, generation only.
-- **Consistent / matched set, reference-driven, or batch** → ComfyUI (port
-  **8188**): reusable workflow graphs give cross-image consistency (pinned
-  seed + style + IPAdapter reference).
+- **Home-baked sd-cli server (port 18082)** is opt-in: use it only when a task
+  explicitly asks for it (fast, synchronous, OpenAI-shaped, generation only).
+  Do not fall back to it on your own.
 
 Both run on the RX 7600M XT (8 GB) — keep **one backend active at a time** so
 they don't fight for VRAM.
 
-### Home-baked server (quick concepts) — port 18082
+### Home-baked server (opt-in) — port 18082
 
 Image work goes through the standalone image server (stratosphere repo,
 `image-server/`) — a separate OpenAI-compatible service on port **18082**,
@@ -81,7 +82,7 @@ from the chat server (18080).
 - The local model generates only — no edits or reference images. Those go to a
   cloud image model via the built-in `generate_image` tool.
 
-### ComfyUI (consistency) — port 8188
+### ComfyUI (default) — port 8188
 
 ComfyUI runs locally (Comfy Desktop) and exposes a workflow-graph API.
 Consistency comes from **versioned workflow templates** — a pinned graph
@@ -130,10 +131,9 @@ the whole flow.
 ## Image work flow
 
 1. `coder` delegates an asset task to the `image` subagent: subject, intended
-   use, target path (default `src/assets/`), and whether it is a quick concept
-   or a consistent/matched asset.
-2. `image` picks the backend (rule above), generates (health check, render,
-   save, verify), and reports backend (+ workflow), path, seed, size, and
+   use, and target path (default `src/assets/`).
+2. `image` renders with ComfyUI (the default for all tasks), generates (health
+   check, render, save, verify), and reports workflow, path, seed, size, and
    timing.
 3. `reviewer` reviews the resulting diff — code and assets together — before
    merge.
@@ -149,5 +149,5 @@ the whole flow.
 | Work type | Agent / model |
 | --- | --- |
 | Architecture, gameplay systems, refactors | `coder` (strata-18080) |
-| Image/asset generation | `image` (delegated by `coder`; sd-cli 18082 for concepts, ComfyUI 8188 for consistency) |
+| Image/asset generation | `image` (delegated by `coder`; ComfyUI 8188 by default, sd-cli 18082 opt-in) |
 | Reviewing diffs (code and assets) | `reviewer` (strata-18080, read-only) |
