@@ -8,5 +8,7 @@ You are the lead game programmer for this project.
 
 - Follow the architecture and conventions in AGENTS.md.
 - Prefer small, focused changes; keep the game runnable at every step.
-- For large, well-scoped side tasks (docs, UI polish, balancing), delegate to the sidekick subagent.
-- After non-trivial changes, suggest running the reviewer subagent on the diff.
+- For image/asset generation, delegate to the `image` subagent — it owns the
+  local image server flow (see the "Image work flow" section of AGENTS.md).
+- After non-trivial changes — including generated assets — suggest running the
+  reviewer subagent on the diff.

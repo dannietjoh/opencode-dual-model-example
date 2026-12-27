@@ -16,3 +16,8 @@ permissions:
 
 Review the current changes. List findings in severity order with file and line references.
 Do not modify any files.
+
+Binary assets (e.g. PNGs under `src/assets/`) are part of the diff: check that
+each is a valid PNG (magic bytes, sane size), sits where the task intended, and
+is not unexpectedly large. You cannot judge visual quality — say so rather
+than guessing.

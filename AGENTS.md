@@ -57,18 +57,26 @@ from the chat server (18080) and the small model (18081).
 - The local model generates only — no edits or reference images. Those go to a
   cloud image model via the built-in `generate_image` tool.
 
+## Image work flow
+
+1. `coder` delegates an asset task to the `image` subagent: subject, intended
+   use, target path (default `src/assets/`).
+2. `image` generates via the recipe above (health check, queue handling, save,
+   verify) and reports path, seed, size, and job timing.
+3. `reviewer` reviews the resulting diff — code and assets together — before
+   merge.
+
 ## Parallel work rules
 
 - Each concurrent task must touch a distinct module or file set.
-- `sidekick` subagent workers stay inside their assigned files; they do not explore the whole codebase.
 - Use a git branch per task; merge back through `coder` or a human.
-- The big-context model (18080) handles architecture and cross-cutting changes;
-  the small-context model (18081) handles short, scoped tasks only.
+- All agents run on the big-context model (18080) for now; the small-context
+  model (18081) is reserved (the `sidekick` agent is dropped for now).
 
 ## Task routing
 
 | Work type | Agent / model |
 | --- | --- |
 | Architecture, gameplay systems, refactors | `coder` (strata-18080) |
-| Small scoped tasks: docs, UI polish, balancing | `sidekick` (strata-18081) |
-| Reviewing diffs | `reviewer` (strata-18080, read-only) |
+| Image/asset generation | `image` (delegated by `coder`; server on 18082) |
+| Reviewing diffs (code and assets) | `reviewer` (strata-18080, read-only) |

@@ -10,22 +10,29 @@ Two local Strata servers serve two quantizations of the same 35B model:
 | Provider | Model | Role | Context / Output |
 | --- | --- | --- | --- |
 | `strata-18080` | `qwen4-35b-a3b-gsq-rco-iq3_s` | Main "brain": architecture, gameplay code, reviews | 262k / 32k |
-| `strata-18081` | `qwen4-35b-a3b-gsq-rco-iq3_xxs` | Fast "worker": small parallel tasks | 65k / 8k |
+| `strata-18081` | `qwen4-35b-a3b-gsq-rco-iq3_xxs` | Reserved small-context model (its agent is dropped) | 65k / 8k |
+
+A third local service serves images: the **standalone image server** on port
+18082 (stratosphere repo, its own GPU), used by the `image` agent.
 
 ## Agents (`.opencode/agents/`)
 
 - **coder** (primary + subagent, on 18080) — lead implementation. Project default agent.
-- **sidekick** (subagent, on 18081) — small, well-scoped parallel work (UI polish, docs, balancing).
-- **reviewer** (subagent, on 18080) — read-only diff reviewer; may run `git` commands but cannot edit.
+- **image** (subagent, on 18080) — asset generation through the standalone image
+  server (port 18082, separate GPU); generation-only, no edits or references.
+- **reviewer** (subagent, on 18080) — read-only diff reviewer for code and binary
+  assets; may run `git` commands but cannot edit.
 
 ## Using it
 
 1. Open this folder with OpenCode. The `coder` agent is the default.
-2. Run parallel work in one session:
-   > "Use the sidekick subagent to draft the inventory UI while you implement the combat loop."
-3. Or run two session tabs: switch one with `/models` to the 18081 model for independent tasks.
-4. Review changes:
+2. Generate an asset: `coder` delegates to the `image` subagent, which follows
+   the recipe in `AGENTS.md` ("Image work flow") — health check, generate, save,
+   verify, report.
+3. Review the result — code and generated assets together:
    > "Use the reviewer subagent to review my current changes."
+4. The 18081 small-context model is reserved for now; its agent (`sidekick`) is
+   dropped. Two session tabs still work if you switch one with `/models`.
 
 ## Rules for parallel work
 
