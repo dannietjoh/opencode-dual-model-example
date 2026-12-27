@@ -18,7 +18,20 @@ Shared context for every OpenCode session and subagent in this project.
 - Keep the game runnable at every step; prefer small, focused commits.
 - <!-- Add your language/style/test conventions here. -->
 
-## Image generation (local server)
+## Image generation — two backends
+
+Pick the backend by the task:
+
+- **Quick concept / draft / throwaway** → the home-baked sd-cli server (port
+  **18082**): fast, synchronous, OpenAI-shaped, generation only.
+- **Consistent / matched set, reference-driven, or batch** → ComfyUI (port
+  **8188**): reusable workflow graphs give cross-image consistency (pinned
+  seed + style + IPAdapter/ControlNet/LoRA).
+
+Both run on the RX 7600M XT (8 GB) — keep **one backend active at a time** so
+they don't fight for VRAM.
+
+### Home-baked server (quick concepts) — port 18082
 
 Image work goes through the standalone image server (stratosphere repo,
 `image-server/`) — a separate OpenAI-compatible service on port **18082**,
@@ -57,12 +70,36 @@ from the chat server (18080).
 - The local model generates only — no edits or reference images. Those go to a
   cloud image model via the built-in `generate_image` tool.
 
+### ComfyUI (consistency) — port 8188
+
+ComfyUI runs locally (Comfy Desktop) and exposes a workflow-graph API.
+Consistency comes from **versioned workflow templates** — a pinned graph
+(checkpoint, sampler, style) plus a fixed seed and reference inputs. Templates
+live in `comfy/workflows/`; `comfy/render.py` fills a template's slots and runs
+the whole flow.
+
+- Health: `GET http://127.0.0.1:8188/system_stats` (no auth). If unreachable,
+  tell the user to start Comfy Desktop; don't retry endlessly.
+- Render: `python comfy/render.py --workflow txt2img --prompt "..." --seed 42`
+  (optionally `--steps 6 --cfg 2.0 --width 1024 --height 1024 --out <path>`).
+  The helper POSTs the graph, polls `/history`, fetches via `/view`, saves, and
+  verifies the PNG magic bytes.
+- The first render loads the checkpoint (slower); warm renders are quicker —
+  size the timeout to the job, not just generation.
+- Same seed + template + prompt = the same image: that is the consistency
+  mechanism. For a matched set keep the template/seed and vary the prompt; for
+  style/character lock add reference inputs (IPAdapter/ControlNet) to the
+  template.
+- Base checkpoint: `DreamShaperXL_Lightning-SFW.safetensors` (stylized/
+  illustrated; ~6 steps, cfg ~2). Swap `--checkpoint` for other models.
+
 ## Image work flow
 
 1. `coder` delegates an asset task to the `image` subagent: subject, intended
-   use, target path (default `src/assets/`).
-2. `image` generates via the recipe above (health check, queue handling, save,
-   verify) and reports path, seed, size, and job timing.
+   use, target path (default `src/assets/`), and whether it is a quick concept
+   or a consistent/matched asset.
+2. `image` picks the backend (rule above), generates (health check, render,
+   save, verify), and reports path, seed, and timing.
 3. `reviewer` reviews the resulting diff — code and assets together — before
    merge.
 
@@ -77,5 +114,5 @@ from the chat server (18080).
 | Work type | Agent / model |
 | --- | --- |
 | Architecture, gameplay systems, refactors | `coder` (strata-18080) |
-| Image/asset generation | `image` (delegated by `coder`; server on 18082) |
+| Image/asset generation | `image` (delegated by `coder`; sd-cli 18082 for concepts, ComfyUI 8188 for consistency) |
 | Reviewing diffs (code and assets) | `reviewer` (strata-18080, read-only) |

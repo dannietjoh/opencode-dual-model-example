@@ -1,0 +1,146 @@
+"""Render an image through a local ComfyUI server using a workflow template.
+
+Loads comfy/workflows/<name>.json, applies CLI overrides to the canonical
+txt2img node inputs, submits it via POST /prompt, polls /history for the
+result, fetches the image via /view, saves it, and verifies the PNG magic
+bytes. This is what the `image` subagent invokes for the ComfyUI backend.
+
+Examples:
+  python comfy/render.py --prompt "a stylized knight" --seed 42
+  python comfy/render.py --workflow txt2img --prompt "..." --steps 6 --cfg 2.0 \
+      --width 1024 --height 1024 --out src/assets/knight.png
+
+Environment:
+  COMFY_URL   ComfyUI base URL (default http://127.0.0.1:8188)
+"""
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+WORKFLOWS = Path(__file__).resolve().parent / "workflows"
+DEFAULT_API = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
+
+# Friendly CLI arg -> (node id, input key) for the canonical txt2img graph.
+# Node roles: 4 checkpoint, 6/7 clip (pos/neg), 5 latent, 3 ksampler,
+# 8 vae decode, 9 save. New workflow types may need new mappings here.
+OVERRIDES = {
+    "prompt": ("6", "text"),
+    "negative": ("7", "text"),
+    "seed": ("3", "seed"),
+    "steps": ("3", "steps"),
+    "cfg": ("3", "cfg"),
+    "width": ("5", "width"),
+    "height": ("5", "height"),
+    "checkpoint": ("4", "ckpt_name"),
+    "sampler": ("3", "sampler_name"),
+    "scheduler": ("3", "scheduler"),
+    "prefix": ("9", "filename_prefix"),
+}
+
+
+def load_workflow(name: str) -> dict:
+    path = WORKFLOWS / f"{name}.json"
+    if not path.exists():
+        sys.exit(f"workflow template not found: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def apply_overrides(graph: dict, args) -> dict:
+    for arg, (node, key) in OVERRIDES.items():
+        value = getattr(args, arg, None)
+        if value is not None:
+            if node not in graph:
+                sys.exit(f"template has no node {node!r} (is this a txt2img graph?)")
+            graph[node]["inputs"][key] = value
+    return graph
+
+
+def http_json(url: str, data: bytes | None = None, timeout: int = 30):
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Render via a local ComfyUI workflow template")
+    ap.add_argument("--workflow", default="txt2img", help="template name under comfy/workflows")
+    ap.add_argument("--api", default=DEFAULT_API, help="ComfyUI base URL")
+    ap.add_argument("--prompt", help="positive prompt")
+    ap.add_argument("--negative", help="negative prompt")
+    ap.add_argument("--seed", type=int, help="fixed seed (same seed+template+prompt = same image)")
+    ap.add_argument("--steps", type=int)
+    ap.add_argument("--cfg", type=float)
+    ap.add_argument("--width", type=int)
+    ap.add_argument("--height", type=int)
+    ap.add_argument("--checkpoint", help="checkpoint filename in models/checkpoints")
+    ap.add_argument("--sampler", help="KSampler sampler_name")
+    ap.add_argument("--scheduler", help="KSampler scheduler")
+    ap.add_argument("--prefix", help="SaveImage filename_prefix")
+    ap.add_argument("--out", default="comfy-out.png", help="output PNG path")
+    ap.add_argument("--timeout", type=int, default=300, help="max seconds to wait for the job")
+    args = ap.parse_args()
+
+    graph = apply_overrides(load_workflow(args.workflow), args)
+
+    t0 = time.time()
+    try:
+        resp = http_json(f"{args.api}/prompt",
+                         json.dumps({"prompt": graph, "client_id": str(uuid.uuid4())}).encode())
+    except urllib.error.URLError as e:
+        sys.exit(f"ComfyUI not reachable at {args.api} - is it running? ({e})")
+    if resp.get("error") or resp.get("node_errors"):
+        sys.exit(f"prompt rejected: {json.dumps(resp, indent=2)}")
+    prompt_id = resp["prompt_id"]
+    print(f"queued prompt_id={prompt_id} queue_position={resp.get('number')}")
+
+    deadline = time.time() + args.timeout
+    entry = None
+    while time.time() < deadline:
+        try:
+            history = http_json(f"{args.api}/history/{prompt_id}")
+        except urllib.error.HTTPError:
+            history = {}
+        entry = history.get(prompt_id)
+        if entry:
+            if entry.get("outputs"):
+                break
+            if entry.get("status", {}).get("status_str") == "error":
+                sys.exit(f"job failed: {json.dumps(entry.get('status', {}), indent=2)}")
+        time.sleep(2)
+    if not entry or not entry.get("outputs"):
+        sys.exit(f"timed out after {args.timeout}s waiting for prompt {prompt_id}")
+
+    images = [img for out in entry["outputs"].values() for img in out.get("images", [])]
+    if not images:
+        sys.exit("job finished but produced no images")
+    img = images[0]
+    q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img["subfolder"],
+                                "type": img["type"]})
+    with urllib.request.urlopen(f"{args.api}/view?{q}", timeout=120) as r:
+        data = r.read()
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(data)
+    if data[:4] != b"\x89PNG":
+        sys.exit(f"saved file is not a PNG: {out_path}")
+
+    ks = graph.get("3", {}).get("inputs", {})
+    latent = graph.get("5", {}).get("inputs", {})
+    elapsed = time.time() - t0
+    print(f"saved: {out_path.resolve()}")
+    print(f"png ok: True  size: {len(data) / 1024:.0f} KB  comfy_file: {img['filename']}")
+    print(f"elapsed: {elapsed:.1f}s  seed={ks.get('seed')}  steps={ks.get('steps')}  "
+          f"cfg={ks.get('cfg')}  {latent.get('width')}x{latent.get('height')}")
+
+
+if __name__ == "__main__":
+    main()
