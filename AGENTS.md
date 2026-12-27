@@ -89,16 +89,22 @@ Consistency comes from **versioned workflow templates** — a pinned graph
 live in `comfy/workflows/`; `comfy/render.py` fills a template's slots and runs
 the whole flow.
 
-- Health: `GET http://127.0.0.1:8188/system_stats` (no auth).
-- If unreachable, the agent may start it: `Comfy Desktop.exe` is on `$PATH`
-  (refresh `$env:Path` from the registry as above — the desktop app spawns
-  comfy-agent and the server): `Start-Process 'Comfy Desktop.exe'`, then poll
-  `/system_stats` up to ~3 min. If it stays down, tell the user; don't retry
+- Health: `GET http://127.0.0.1:8188/api/system_stats` (no auth).
+- If unreachable, run `comfy/ensure_server.ps1` — the idempotent recovery
+  guard: it probes the API, starts the server if it is down, and polls until
+  healthy (capped, default 180 s). It prefers a comfy-cli background instance
+  (`comfy` on `$PATH`) and falls back to the Comfy Desktop app
+  (`Start-Process 'Comfy Desktop.exe'`; refresh `$env:Path` from the registry
+  as above). Stop a comfy-cli instance with `comfy stop`; a Desktop-started
+  server stops with the app. If it stays down, tell the user; don't retry
   endlessly.
 - Render: `python comfy/render.py --workflow <txt2img|img2img|ipadapter>
   --prompt "..." --seed 42` (optionally `--steps 6 --cfg 2.0 --width 1024
-  --height 1024 --out <path>`). The helper POSTs the graph, polls `/history`,
-  fetches via `/view`, saves, and verifies the PNG magic bytes.
+  --height 1024 --out <path>`). The helper POSTs the graph (`/api/prompt`),
+  polls `/api/history`, fetches via `/api/view`, saves, and verifies the PNG
+  magic bytes. ComfyUI 0.50 deprecates the unprefixed routes, so everything
+  goes through `/api`. If the server is still starting, the helper waits
+  (`--wait-seconds`, default 30) before reporting it down.
 - Reference-driven workflows take `--image <path>` (staged into ComfyUI's
   input dir; override with `COMFY_INPUT`): `img2img` refines an existing image
   (`--denoise` 0–1); `ipadapter` locks style/subject to the reference
@@ -115,8 +121,11 @@ the whole flow.
   `CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors` (`models/clip_vision/`).
   Custom nodes live in the ComfyUI **install** dir
   (`ComfyUI-Installs\ComfyUI\ComfyUI\custom_nodes`), not `ComfyUI-Shared`;
-  model folders map to `ComfyUI-Shared\models` via the desktop-generated
-  extra-model-paths yaml. Restart Comfy Desktop to register new custom nodes.
+  model folders map to `ComfyUI-Shared\models` via `extra_model_paths.yaml` —
+  ComfyUI auto-loads it from the repo root (`ensure_server.ps1` writes it if
+  missing), so shared models are visible to any launcher; the Desktop app
+  additionally passes its own generated copy. Restart the server to register
+  new custom nodes.
 
 ## Image work flow
 

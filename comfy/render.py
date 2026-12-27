@@ -1,9 +1,16 @@
 """Render an image through a local ComfyUI server using a workflow template.
 
 Loads comfy/workflows/<name>.json, applies CLI overrides to the template's
-node inputs, submits it via POST /prompt, polls /history for the result,
-fetches the image via /view, saves it, and verifies the PNG magic bytes.
-This is what the `image` subagent invokes for the ComfyUI backend.
+node inputs, submits it via POST /api/prompt, polls /api/history for the
+result, fetches the image via /api/view, saves it, and verifies the PNG magic
+bytes. This is what the `image` subagent invokes for the ComfyUI backend.
+
+All routes use the /api prefix: ComfyUI 0.50 deprecates the unprefixed routes
+(/prompt, /history, /view) and will remove them.
+
+Process recovery: if the server is not answering yet (it may still be
+starting), the script waits up to --wait-seconds before giving up. For a full
+restart see comfy/ensure_server.ps1 and the AGENTS.md recipes.
 
 Examples:
   python comfy/render.py --workflow txt2img --prompt "a stylized knight" --seed 42
@@ -101,6 +108,28 @@ def http_json(url: str, data: bytes | None = None, timeout: int = 30):
         return json.loads(r.read())
 
 
+def wait_for_server(api: str, timeout: float) -> None:
+    """Block until the server answers /api/system_stats.
+
+    Process recovery at the client level: after a restart the server may take
+    a while to accept connections, so a refused connection is retried rather
+    than reported immediately. An HTTP error counts as "up" - the real request
+    will surface the problem with its body."""
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        try:
+            http_json(f"{api}/api/system_stats", timeout=5)
+            return
+        except urllib.error.HTTPError:
+            return
+        except (urllib.error.URLError, OSError) as e:
+            last = e
+            time.sleep(2)
+    sys.exit(f"ComfyUI not reachable at {api} after {timeout:.0f}s ({last}). "
+             "Start it per AGENTS.md, or run comfy/ensure_server.ps1.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Render via a local ComfyUI workflow template")
     ap.add_argument("--workflow", default="txt2img", help="template name under comfy/workflows")
@@ -122,6 +151,8 @@ def main() -> None:
     ap.add_argument("--weight", type=float, help="IPAdapter weight (ipadapter workflow)")
     ap.add_argument("--out", default="comfy-out.png", help="output PNG path")
     ap.add_argument("--timeout", type=int, default=300, help="max seconds to wait for the job")
+    ap.add_argument("--wait-seconds", type=float, default=30,
+                    help="max seconds to wait for a server that is still starting")
     args = ap.parse_args()
 
     graph = load_workflow(args.workflow)
@@ -131,9 +162,11 @@ def main() -> None:
     if args.image:
         stage_image(graph, args)
 
+    wait_for_server(args.api, args.wait_seconds)
+
     t0 = time.time()
     try:
-        resp = http_json(f"{args.api}/prompt",
+        resp = http_json(f"{args.api}/api/prompt",
                          json.dumps({"prompt": graph, "client_id": str(uuid.uuid4())}).encode())
     except urllib.error.HTTPError as e:
         # ComfyUI answers a rejected graph (bad ckpt_name, invalid inputs) with
@@ -142,7 +175,8 @@ def main() -> None:
         body = e.read().decode("utf-8", "replace")
         sys.exit(f"prompt rejected by ComfyUI (HTTP {e.code}): {body}")
     except urllib.error.URLError as e:
-        sys.exit(f"ComfyUI not reachable at {args.api} - is it running? ({e})")
+        sys.exit(f"ComfyUI not reachable at {args.api} - is it running? "
+                 f"Start it per AGENTS.md / comfy/ensure_server.ps1 ({e})")
     if resp.get("error") or resp.get("node_errors"):
         sys.exit(f"prompt rejected: {json.dumps(resp, indent=2)}")
     prompt_id = resp["prompt_id"]
@@ -152,8 +186,10 @@ def main() -> None:
     entry = None
     while time.time() < deadline:
         try:
-            history = http_json(f"{args.api}/history/{prompt_id}")
-        except urllib.error.HTTPError:
+            history = http_json(f"{args.api}/api/history/{prompt_id}")
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError):
+            # Unknown id, or the server restarted mid-job: keep polling until
+            # the deadline, then the timeout path below reports it.
             history = {}
         entry = history.get(prompt_id)
         if entry:
@@ -172,7 +208,7 @@ def main() -> None:
     q = urllib.parse.urlencode({"filename": img["filename"], "subfolder": img["subfolder"],
                                 "type": img["type"]})
     try:
-        with urllib.request.urlopen(f"{args.api}/view?{q}", timeout=120) as r:
+        with urllib.request.urlopen(f"{args.api}/api/view?{q}", timeout=120) as r:
             data = r.read()
     except urllib.error.HTTPError as e:
         sys.exit(f"job finished but the image fetch failed (HTTP {e.code})")

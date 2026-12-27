@@ -20,11 +20,12 @@ don't fight for VRAM.
   use, the target path (default `src/assets/`), and whether it is a concept or a
   consistent asset.
 - Health-check the backend you'll use first (`GET /health` on 18082,
-  `GET /system_stats` on 8188). If it is down, you may start it yourself — both
-  launchers are on `$PATH` (`image-server.ps1`, `Comfy Desktop.exe`; refresh
-  `$env:Path` from the registry if your shell predates the PATH edit). Follow
-  the start recipes in AGENTS.md, poll until ready (capped), and if it still
-  fails, tell the user — don't retry endlessly.
+  `GET /api/system_stats` on 8188). If ComfyUI is down, run
+  `comfy/ensure_server.ps1` — it starts the server (comfy-cli or Comfy
+  Desktop) and polls until healthy (capped). If sd-cli is down, follow the
+  AGENTS.md start recipe (`image-server.ps1` on `$PATH`; refresh `$env:Path`
+  from the registry if your shell predates the PATH edit). If it still fails,
+  tell the user — don't retry endlessly.
 - Pick the ComfyUI workflow by the task: `txt2img` for fresh images, `img2img`
   to refine an existing image (`--image`, `--denoise`), `ipadapter` to lock
   style/subject to a reference image (`--image`, `--weight`) — the strongest
