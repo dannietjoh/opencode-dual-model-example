@@ -23,7 +23,7 @@ Shared context for every OpenCode session and subagent in this project.
 Image work goes through the standalone image server (stratosphere repo,
 `image-server/`) — a separate OpenAI-compatible service on port **18082**,
 pinned to the RX 7600M XT (Vulkan device 0), one job at a time. It is apart
-from the chat server (18080) and the small model (18081).
+from the chat server (18080).
 
 - Auth: `Authorization: Bearer $env:IMAGE_SERVER_API_KEY` — the key lives in
   the environment (user-level); never write it to files or print it.
@@ -70,8 +70,7 @@ from the chat server (18080) and the small model (18081).
 
 - Each concurrent task must touch a distinct module or file set.
 - Use a git branch per task; merge back through `coder` or a human.
-- All agents run on the big-context model (18080) for now; the small-context
-  model (18081) is reserved (the `sidekick` agent is dropped for now).
+- All agents run on the big-context model (18080).
 
 ## Task routing
 
