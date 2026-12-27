@@ -19,17 +19,23 @@ don't fight for VRAM.
 - Handle one generation task at a time: the task names the subject, the intended
   use, the target path (default `src/assets/`), and whether it is a concept or a
   consistent asset.
-- Health-check the backend you'll use first. If it is down, tell the user to
-  start it (sd-cli: `image-server\image-server.ps1` in the stratosphere repo;
-  ComfyUI: Comfy Desktop) and stop — do not retry endlessly. If the sd-cli
-  server is busy, wait a few seconds and re-check (capped) instead of stacking.
+- Health-check the backend you'll use first (`GET /health` on 18082,
+  `GET /system_stats` on 8188). If it is down, you may start it yourself — both
+  launchers are on `$PATH` (`image-server.ps1`, `Comfy Desktop.exe`; refresh
+  `$env:Path` from the registry if your shell predates the PATH edit). Follow
+  the start recipes in AGENTS.md, poll until ready (capped), and if it still
+  fails, tell the user — don't retry endlessly.
+- Pick the ComfyUI workflow by the task: `txt2img` for fresh images, `img2img`
+  to refine an existing image (`--image`, `--denoise`), `ipadapter` to lock
+  style/subject to a reference image (`--image`, `--weight`) — the strongest
+  cross-image consistency tool.
 - ComfyUI renders go through `comfy/render.py`, which fills a
-  `comfy/workflows/` template and does the POST/poll/fetch/save/verify flow. The
-  sd-cli path follows the AGENTS.md PS 5.1 recipe.
+  `comfy/workflows/` template and does the POST/poll/fetch/save/verify flow.
+  The sd-cli path follows the AGENTS.md PS 5.1 recipe.
 - Save the PNG into the workspace — never leave it only in a server temp folder.
 - Verify the saved file is a PNG (magic bytes `89 50 4E 47`, sane size) before
   reporting.
-- Report: backend, path, seed, size, and the job's seconds/steps.
-- The sd-cli path is generation only (no edits or reference images). ComfyUI can
-  take reference inputs (IPAdapter/ControlNet) for style/character lock; iterate
-  by refining the prompt, changing the seed, or editing the workflow template.
+- Report: backend (+ workflow), path, seed, size, and the job's seconds/steps.
+- The sd-cli path is generation only (no edits or reference images). For
+  reference-driven work use ComfyUI (`img2img`/`ipadapter`); iterate by
+  refining the prompt, changing the seed, or adjusting `--weight`/`--denoise`.

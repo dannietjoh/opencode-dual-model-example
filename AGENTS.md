@@ -56,8 +56,19 @@ from the chat server (18080).
 - Save generated images into the workspace (e.g. `src/assets/`), not the
   server's temp store; verify the PNG magic bytes (`89 50 4E 47`) before
   reporting.
-- If the server is down, tell the user to start it (`image-server\image-server.ps1`
-  in the stratosphere repo); don't retry endlessly.
+- If the server is down, the agent may start it: `image-server.ps1` is on
+  `$PATH` (if the shell predates the PATH edit, refresh it first:
+  `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' +
+  [Environment]::GetEnvironmentVariable('Path','User')`):
+
+  ```powershell
+  Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass',
+    '-File',(Get-Command 'image-server.ps1').Source -WindowStyle Hidden
+  ```
+
+  then poll `GET /health` (model load takes a while; cap the wait). Stop with
+  `image-server.ps1 -Stop`. If it won't start, tell the user; don't retry
+  endlessly.
 - Queue handling is the caller's job — the API is synchronous and the server
   queues behind its one-job lock. Before sending, check `GET /health`: if
   `busy`, wait a few seconds and re-check (capped) instead of stacking another
@@ -78,20 +89,34 @@ Consistency comes from **versioned workflow templates** — a pinned graph
 live in `comfy/workflows/`; `comfy/render.py` fills a template's slots and runs
 the whole flow.
 
-- Health: `GET http://127.0.0.1:8188/system_stats` (no auth). If unreachable,
-  tell the user to start Comfy Desktop; don't retry endlessly.
-- Render: `python comfy/render.py --workflow txt2img --prompt "..." --seed 42`
-  (optionally `--steps 6 --cfg 2.0 --width 1024 --height 1024 --out <path>`).
-  The helper POSTs the graph, polls `/history`, fetches via `/view`, saves, and
-  verifies the PNG magic bytes.
+- Health: `GET http://127.0.0.1:8188/system_stats` (no auth).
+- If unreachable, the agent may start it: `Comfy Desktop.exe` is on `$PATH`
+  (refresh `$env:Path` from the registry as above — the desktop app spawns
+  comfy-agent and the server): `Start-Process 'Comfy Desktop.exe'`, then poll
+  `/system_stats` up to ~3 min. If it stays down, tell the user; don't retry
+  endlessly.
+- Render: `python comfy/render.py --workflow <txt2img|img2img|ipadapter>
+  --prompt "..." --seed 42` (optionally `--steps 6 --cfg 2.0 --width 1024
+  --height 1024 --out <path>`). The helper POSTs the graph, polls `/history`,
+  fetches via `/view`, saves, and verifies the PNG magic bytes.
+- Reference-driven workflows take `--image <path>` (staged into ComfyUI's
+  input dir; override with `COMFY_INPUT`): `img2img` refines an existing image
+  (`--denoise` 0–1); `ipadapter` locks style/subject to the reference
+  (`--weight`, PLUS preset) — the strongest cross-image consistency tool.
 - The first render loads the checkpoint (slower); warm renders are quicker —
   size the timeout to the job, not just generation.
 - Same seed + template + prompt = the same image: that is the consistency
   mechanism. For a matched set keep the template/seed and vary the prompt; for
-  style/character lock add reference inputs (IPAdapter/ControlNet) to the
-  template.
+  style/character lock use the `ipadapter` workflow with a reference image.
 - Base checkpoint: `DreamShaperXL_Lightning-SFW.safetensors` (stylized/
   illustrated; ~6 steps, cfg ~2). Swap `--checkpoint` for other models.
+- IPAdapter stack installed: `ComfyUI_IPAdapter_plus` custom node +
+  `ip-adapter-plus_sdxl_vit-h.safetensors` (`models/ipadapter/`) +
+  `CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors` (`models/clip_vision/`).
+  Custom nodes live in the ComfyUI **install** dir
+  (`ComfyUI-Installs\ComfyUI\ComfyUI\custom_nodes`), not `ComfyUI-Shared`;
+  model folders map to `ComfyUI-Shared\models` via the desktop-generated
+  extra-model-paths yaml. Restart Comfy Desktop to register new custom nodes.
 
 ## Image work flow
 
