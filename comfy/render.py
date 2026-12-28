@@ -186,7 +186,10 @@ def main() -> None:
     if args.workflow == "txt2img_alpha":
         latent = graph.get("5", {}).get("inputs", {})
         w, h = latent.get("width"), latent.get("height")
-        if not w or not h or w % 64 or h % 64:
+        if w is None or h is None:
+            sys.exit(f"txt2img_alpha template has no width/height in node 5 "
+                     f"(EmptyLatentImage) - check the workflow template")
+        if w % 64 or h % 64:
             sys.exit(f"txt2img_alpha requires width/height to be multiples of 64 "
                      f"(got {w}x{h}) - the transparent VAE decoder asserts this")
 

@@ -119,12 +119,15 @@ the whole flow.
   `render.py` validates this before submitting the job.
   The vendored node carries three local patches (`layered_diffusion.py`):
   1. `LayeredDiffusionDecodeRGBA` concatenates the decoder mask directly as
-     alpha: the removed `JoinImageWithAlpha` API is gone, its 0.50 successor
-     would invert again, and the current decoder weights already emit
-     white=opaque (the upstream `1.0 - mask` flips the cutout).
+     alpha with no inversion: upstream's `join_image_with_alpha` method no
+     longer exists on 0.50's v3 `JoinImageWithAlpha` node, and the current
+     decoder weights already emit white=opaque, so any inversion (upstream's
+     `1.0 - mask`, or the v3 node's own) flips the cutout.
   2. `apply_layered_diffusion` merges the state dict's LoRA A/B pairs into
-     single `"diff"` patches — 0.50's `calculate_weight` drops the unrecognized
-     `"lora"` patch type, which silently left the model unpatched.
+     single `"diff"` patches — 0.50's `calculate_weight` logs `patch type not
+     recognized` and drops the unrecognized `"lora"` type, leaving the model
+     unpatched; entries that are not `::lora::0/1` pairs raise instead of
+     being silently misapplied.
   3. (settings, not code) alpha only forms at normal SDXL sampling — the
      template defaults to steps 25 / cfg 7.0; Lightning distillation settings
      (cfg 2, 4-6 steps) collapse the alpha channel to noise.
