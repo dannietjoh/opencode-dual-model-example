@@ -15,10 +15,19 @@ You are the asset generation worker for this game project. **Use ComfyUI
   `comfy/ensure_server.ps1` — it starts the server (comfy-cli or Comfy
   Desktop) and polls until healthy (capped). If it stays down, tell the user —
   don't retry endlessly.
-- Renders go through `comfy/render.py --workflow <txt2img|img2img|ipadapter>`,
+- Renders go through `comfy/render.py --workflow <txt2img|img2img|ipadapter|txt2img_alpha>`,
   which fills a `comfy/workflows/` template and does the POST/poll/fetch/save/
   verify flow. Reference workflows take `--image <path>` (`--denoise` for
   img2img, `--weight` for ipadapter).
+- For transparent assets (sprites, cutouts), use `--workflow txt2img_alpha`:
+  one request that returns a native RGBA PNG — LayerDiffuse patches the SDXL
+  checkpoint and decodes real alpha from the latent, no background-removal
+  step. Width/height must be multiples of 64 (default 1024); prompt for a
+  single isolated subject (the negative prompt already discourages
+  backgrounds). Tune patch strength with `--ld-weight` (default 1.0).
+  Keep the template's sampling defaults (25 steps / cfg 7.0): Lightning-style
+  overrides (cfg 2, 4-6 steps) collapse the alpha channel to noise. Jobs run
+  ~4-5 min because the 560-weight patch applies under dynamic VRAM offload.
 - For a matched set, keep the workflow template and seed and vary the prompt;
   for style/character lock use `ipadapter` with a reference image.
 - Handle one generation task at a time: the task names the subject, the

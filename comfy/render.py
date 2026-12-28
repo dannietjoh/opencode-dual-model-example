@@ -16,6 +16,7 @@ Examples:
   python comfy/render.py --workflow txt2img --prompt "a stylized knight" --seed 42
   python comfy/render.py --workflow img2img --image ref.png --prompt "..." --denoise 0.6
   python comfy/render.py --workflow ipadapter --image ref.png --prompt "..." --weight 0.8 --seed 42
+  python comfy/render.py --workflow txt2img_alpha --prompt "a stylized potion bottle, isolated" --seed 42
 
 Environment:
   COMFY_URL    ComfyUI base URL (default http://127.0.0.1:8188)
@@ -54,10 +55,11 @@ DEFAULT_INPUT_DIR = os.environ.get(
 
 # CLI arg -> (node id, input key). Node ids are the canonical ones used by the
 # templates in comfy/workflows: 4 checkpoint, 6/7 clip (pos/neg), 5 latent,
-# 3 ksampler, 8 vae decode, 9 save, 13 ip-adapter. An override only applies
-# when the template actually has that node, so one map serves the txt2img,
-# img2img, and ipadapter graphs (--image is handled separately: it stages a
-# file into ComfyUI's input dir and points the LoadImage node at it).
+# 3 ksampler, 8 vae decode, 9 save, 13 ip-adapter, 14 layer-diffuse apply.
+# An override only applies when the template actually has that node, so one
+# map serves the txt2img, img2img, ipadapter, and txt2img_alpha graphs
+# (--image is handled separately: it stages a file into ComfyUI's input dir
+# and points the LoadImage node at it).
 OVERRIDES = {
     "prompt": ("6", "text"),
     "negative": ("7", "text"),
@@ -72,6 +74,7 @@ OVERRIDES = {
     "scheduler": ("3", "scheduler"),
     "prefix": ("9", "filename_prefix"),
     "weight": ("13", "weight"),
+    "ld_weight": ("14", "weight"),
 }
 
 
@@ -163,6 +166,8 @@ def main() -> None:
     ap.add_argument("--image", help="reference image (img2img/ipadapter); staged into ComfyUI's input dir")
     ap.add_argument("--input-dir", default=DEFAULT_INPUT_DIR, help="ComfyUI input dir (default: COMFY_INPUT or Comfy Desktop shared input)")
     ap.add_argument("--weight", type=float, help="IPAdapter weight (ipadapter workflow)")
+    ap.add_argument("--ld-weight", type=float,
+                    help="LayerDiffuse patch weight (txt2img_alpha workflow); 1.0 is the default")
     ap.add_argument("--out", default="comfy-out.png", help="output PNG path")
     ap.add_argument("--timeout", type=int, default=300, help="max seconds to wait for the job")
     ap.add_argument("--wait-seconds", type=float, default=30,
@@ -175,6 +180,15 @@ def main() -> None:
         print(f"warning: ignored {warning}")
     if args.image:
         stage_image(graph, args)
+
+    # The LayerDiffuse transparent decoder asserts 64-aligned dimensions;
+    # catch a bad --width/--height here instead of burning a GPU job on it.
+    if args.workflow == "txt2img_alpha":
+        latent = graph.get("5", {}).get("inputs", {})
+        w, h = latent.get("width"), latent.get("height")
+        if not w or not h or w % 64 or h % 64:
+            sys.exit(f"txt2img_alpha requires width/height to be multiples of 64 "
+                     f"(got {w}x{h}) - the transparent VAE decoder asserts this")
 
     wait_for_server(args.api, args.wait_seconds)
 

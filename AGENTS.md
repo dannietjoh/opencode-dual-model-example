@@ -99,7 +99,7 @@ the whole flow.
   as above). Stop a comfy-cli instance with `comfy stop`; a Desktop-started
   server stops with the app. If it stays down, tell the user; don't retry
   endlessly.
-- Render: `python comfy/render.py --workflow <txt2img|img2img|ipadapter>
+- Render: `python comfy/render.py --workflow <txt2img|img2img|ipadapter|txt2img_alpha>
   --prompt "..." --seed 42` (optionally `--steps 6 --cfg 2.0 --width 1024
   --height 1024 --out <path>`). The helper POSTs the graph (`/api/prompt`),
   polls `/api/history`, fetches via `/api/view`, saves, and verifies the PNG
@@ -110,6 +110,25 @@ the whole flow.
   input dir; override with `COMFY_INPUT`): `img2img` refines an existing image
   (`--denoise` 0–1); `ipadapter` locks style/subject to the reference
   (`--weight`, PLUS preset) — the strongest cross-image consistency tool.
+- Transparent assets: `--workflow txt2img_alpha` returns a native RGBA PNG in
+  one request — LayerDiffuse patches the SDXL checkpoint (attention injection)
+  and decodes real alpha from the latent, so there is no background-removal
+  step. Needs the `ComfyUI-layerdiffuse` custom node (installed) plus its
+  weights in `ComfyUI-Shared\models\layer_model` (pre-fetched; the node
+  auto-downloads them if missing). Width/height must be multiples of 64 —
+  `render.py` validates this before submitting the job.
+  The vendored node carries three local patches (`layered_diffusion.py`):
+  1. `LayeredDiffusionDecodeRGBA` concatenates the decoder mask directly as
+     alpha: the removed `JoinImageWithAlpha` API is gone, its 0.50 successor
+     would invert again, and the current decoder weights already emit
+     white=opaque (the upstream `1.0 - mask` flips the cutout).
+  2. `apply_layered_diffusion` merges the state dict's LoRA A/B pairs into
+     single `"diff"` patches — 0.50's `calculate_weight` drops the unrecognized
+     `"lora"` patch type, which silently left the model unpatched.
+  3. (settings, not code) alpha only forms at normal SDXL sampling — the
+     template defaults to steps 25 / cfg 7.0; Lightning distillation settings
+     (cfg 2, 4-6 steps) collapse the alpha channel to noise.
+  Reapply the code patches if the node is reinstalled.
 - The first render loads the checkpoint (slower); warm renders are quicker —
   size the timeout to the job, not just generation.
 - Same seed + template + prompt = the same image: that is the consistency
